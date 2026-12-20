@@ -1,0 +1,26 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+.github/build/node_modules/
+June x on/
+.obfuscate-cache.json
+
+# Runtime state (sessions are credentials — never commit them)
+session/
+sessions/
+data/
+database/
+*.db
+*.sqlite
+*.sqlite3
+antilink-debug.json
+
+# Logs / temp
+*.log
+tmp/
+temp/
+.DS_Store

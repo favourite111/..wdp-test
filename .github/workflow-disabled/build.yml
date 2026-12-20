@@ -1,0 +1,75 @@
+
+name: Build and Publish
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repo A
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Gate publishing on the source being syntactically valid.
+      # node --check only parses and needs no installed dependencies.
+      # A failure here fails the job before anything is obfuscated/pushed.
+      - name: Syntax-check source JavaScript
+        run: |
+          find . -type f -name '*.js' \
+            -not -path './node_modules/*' \
+            -not -path './.github/build/node_modules/*' \
+            -not -path './repo-b/*' \
+            -not -path './June x on/*' \
+            -print0 | xargs -0 -P 4 -n 1 node --check
+
+
+      - name: Restore obfuscator cache
+        uses: actions/cache@v4
+        with:
+          path: .obfuscate-cache.json
+          key: obfuscate-cache-${{ github.sha }}
+          restore-keys: |
+            obfuscate-cache-
+
+      - name: Install build dependencies
+        run: npm install --prefix .github/build --no-audit --no-fund
+
+      - name: Obfuscate source
+        run: NODE_PATH="$PWD/.github/build/node_modules" node obfuscator.js
+
+      - name: Checkout Repo B
+        uses: actions/checkout@v4
+        with:
+          repository: imppecable/klm
+          token: ${{ secrets.REPO_B_TOKEN }}
+          path: repo-b
+
+      - name: Replace Repo B with obfuscated build
+        run: |
+          find repo-b -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "June x on/." repo-b/
+
+      - name: Push to Repo B
+        run: |
+          cd repo-b
+
+          git config user.name "June X Bot"
+          git config user.email "junexbot@users.noreply.github.com"
+
+          git add .
+
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+          else
+            git commit -m "Update obfuscated build"
+            git push
+          fi
