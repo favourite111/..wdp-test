@@ -2074,6 +2074,14 @@ async function connectSocketOnce(generation, opts = {}) {
             })
         } catch (_) {}
 
+        // This isolated experiment never routes channels to the normal command handler.
+        // Enable only for trusted channels via JUNE_CHANNEL_PING_JIDS.
+        const channelPingExperiment = require('./utils/channelPingExperiment').createChannelPingExperiment({
+            sock,
+            allowlist: process.env.JUNE_CHANNEL_PING_JIDS,
+            log: message => log(message, 'cyan'),
+        })
+
         const handleMessagesUpsertBatch = async ({ messages, type }) => {
             // Keep legacy diagnostic call sites silent without loading a debug module.
             const statusDebug = {
@@ -2098,6 +2106,11 @@ async function connectSocketOnce(generation, opts = {}) {
             messages = (Array.isArray(messages) ? messages : [])
                 .filter((msg) => !replayDrain.isReplayMessage(msg))
             if (messages.length === 0) return
+            // Explicitly allowlisted channels receive metadata-only diagnostics;
+            // only a fresh notify .ping can trigger a plain-text channel post.
+            for (const message of messages) {
+                await channelPingExperiment(message, type)
+            }
             // Full status trace: every status that reaches the bot is described,
             // including the ones the automation later drops.
             try {
