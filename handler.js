@@ -718,6 +718,39 @@ async function authorizeCommand(command, ctx = {}) {
   return null;
 }
 
+// A channel JID identifies the channel, not the author. Route eligible public
+// commands without treating the channel as a DM or granting owner/admin rights.
+const handleChannelCommand = async (sock, msg, text) => {
+  const from = msg?.key?.remoteJid;
+  if (typeof from !== 'string' || !/^[^@\s]+@newsletter$/.test(from)) return;
+  const prefix = String(database.getBotSetting('prefix') ?? '.');
+  const body = String(text || '').trim();
+  if (!prefix || !body.startsWith(prefix)) return;
+  const words = body.slice(prefix.length).trim().split(/\s+/);
+  const commandName = normalizeStatusTextEditCommand(words.shift() || '');
+  const command = commands.get(commandName);
+  if (!command || typeof command.execute !== 'function') return;
+
+  // A channel is neither a group nor a private chat. Do not infer identity
+  // from participant, fromMe, LID digits, or the channel ID.
+  if (database.getBotSetting('selfMode') || getMode() !== 'public') return;
+  if (command.ownerOnly || command.modOnly || command.adminOnly || command.groupOnly ||
+      command.privateOnly || command.botAdminNeeded || commandToggle.isDisabled(command.name)) return;
+  const safeMsg = { ...msg, key: { ...msg.key, fromMe: false } };
+  const context = {
+    from, sender: '', ownerJid: '', isGroup: false, isChannel: true,
+    groupMetadata: null, groupName: null, isOwner: false, isAdmin: false,
+    isBotAdmin: false, isMod: false, isSudo: false, prefix, command: commandName,
+    reply: createExtraReply(sock, from, safeMsg),
+    react: emoji => sendBotMessage(sock, from, { react: { text: emoji, key: safeMsg.key } }),
+    getCommandCount: () => commands.commandCount ?? commands.size,
+    getAliasCount: () => commands.aliasCount ?? 0, commands,
+    getActiveUsers: (groupId, limit) => getActiveUsers(groupId, limit),
+    getInactiveUsers: (groupId, participants) => getInactiveUsers(groupId, participants)
+  };
+  await database.runWithCommonFooterCommand(command.name, () => command.execute(sock, safeMsg, words, context));
+};
+
 const handleMessage = async (sock, msg) => {
   try {
     if (!msg.message) return;
@@ -2803,6 +2836,7 @@ const handleAntibug = async (sock, msg, groupMetadata, isGroup, sender, from) =>
 
 module.exports = {
   createExtraReply,
+  handleChannelCommand,
   handleMessage,
   handleGroupUpdate,
   handleAntilink,

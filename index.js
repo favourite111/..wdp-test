@@ -2074,10 +2074,11 @@ async function connectSocketOnce(generation, opts = {}) {
             })
         } catch (_) {}
 
-        // This isolated experiment never routes channels to the normal command handler.
-        // All channels are eligible; set JUNE_CHANNEL_PING_ENABLED=false to disable.
-        const channelPingExperiment = require('./utils/channelPingExperiment').createChannelPingExperiment({
+        // Isolated channel-command path; disable using JUNE_CHANNEL_PING_ENABLED=false.
+        const channelCommandExperiment = require('./utils/channelCommandExperiment').createChannelCommandExperiment({
             sock,
+            getPrefix: () => juneDatabase.getBotSetting('prefix') ?? '.',
+            dispatch: (channelSock, message, text) => handler.handleChannelCommand(channelSock, message, text),
             enabled: !/^(?:0|false|no|off)$/i.test(String(process.env.JUNE_CHANNEL_PING_ENABLED || '').trim()),
             log: message => log(message, 'cyan'),
         })
@@ -2106,10 +2107,10 @@ async function connectSocketOnce(generation, opts = {}) {
             messages = (Array.isArray(messages) ? messages : [])
                 .filter((msg) => !replayDrain.isReplayMessage(msg))
             if (messages.length === 0) return
-            // Channel ping events receive metadata-only diagnostics;
-            // only a fresh notify .ping can trigger a plain-text channel post.
+            // Channel command events receive metadata-only diagnostics;
+            // only fresh notify commands are passed to the restricted channel handler.
             for (const message of messages) {
-                await channelPingExperiment(message, type)
+                await channelCommandExperiment(message, type)
             }
             // Full status trace: every status that reaches the bot is described,
             // including the ones the automation later drops.
