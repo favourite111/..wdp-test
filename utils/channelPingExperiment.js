@@ -1,14 +1,10 @@
 'use strict';
 
-// Experimental opt-in: anyone able to post in an allowlisted channel can
-// trigger only .ping. Channel IDs do not authenticate individual admins.
+// Channel experiment: only .ping is handled; a channel JID does not
+// authenticate individual admins. All channels are eligible by default.
 const FIVE_MINUTES = 5 * 60 * 1000;
 const MAX_TRACKED = 2048;
-const CHANNEL_JID = /^\d+@newsletter$/;
-
-function parseChannelAllowlist(value) {
-    return new Set(String(value || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => CHANNEL_JID.test(x)));
-}
+const CHANNEL_JID = /^[^@\s]+@newsletter$/;
 
 function messageText(message) {
     let content = message?.message;
@@ -20,17 +16,17 @@ function messageText(message) {
     return content?.conversation || content?.extendedTextMessage?.text || '';
 }
 
-function createChannelPingExperiment({ sock, allowlist, now = Date.now, log = () => {} }) {
-    const allowed = allowlist instanceof Set ? new Set([...allowlist].filter(x => CHANNEL_JID.test(x))) : parseChannelAllowlist(allowlist);
+function createChannelPingExperiment({ sock, enabled = true, now = Date.now, log = () => {} }) {
     const seen = new Map();
     const safeLog = (message) => { try { log(message); } catch (_) {} };
 
     return async function observe(message, type) {
         const jid = message?.key?.remoteJid;
-        if (!allowed.has(jid)) return;
+        if (!enabled || typeof jid !== 'string' || !CHANNEL_JID.test(jid)) return;
         const text = messageText(message);
         const isPing = typeof text === 'string' && text.trim().toLowerCase() === '.ping';
         // Metadata only: no channel IDs, message IDs, content, names or credentials.
+        if (!isPing) return;
         const eventType = type === 'notify' || type === 'append' ? type : 'other';
         const fromMe = typeof message?.key?.fromMe === 'boolean' ? String(message.key.fromMe) : 'unknown';
         safeLog(`[Channel test] event=${eventType} fromMe=${fromMe} ping=${isPing}`);
@@ -54,4 +50,4 @@ function createChannelPingExperiment({ sock, allowlist, now = Date.now, log = ()
     };
 }
 
-module.exports = { createChannelPingExperiment, parseChannelAllowlist, messageText };
+module.exports = { createChannelPingExperiment, messageText };

@@ -1,23 +1,26 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createChannelPingExperiment, parseChannelAllowlist } = require('../../utils/channelPingExperiment');
+const { createChannelPingExperiment } = require('../../utils/channelPingExperiment');
 const JID = '120363123456789000@newsletter';
 const T = 1800000000000;
-function fixture(list=JID) {
+function fixture(enabled=true) {
   const sent=[], logs=[]; let time=T;
   const sock={sendMessage:async (jid,payload)=>sent.push({jid,payload})};
-  return {sent,logs,sock,advance:n=>time+=n,handle:createChannelPingExperiment({sock,allowlist:list,now:()=>time,log:x=>logs.push(x)})};
+  return {sent,logs,sock,advance:n=>time+=n,handle:createChannelPingExperiment({sock,enabled,now:()=>time,log:x=>logs.push(x)})};
 }
 function event(overrides={}) { return { key:{remoteJid:JID,id:'abc',fromMe:false}, messageTimestamp:T/1000,message:{conversation:'.ping'},...overrides}; }
-test('parse allowlist accepts channel JIDs only',()=>{
- assert.deepEqual([...parseChannelAllowlist(`${JID}, invalid 123@g.us;456@newsletter`)], [JID,'456@newsletter']);
+test('all channels are supported, without routing DMs, groups or broadcasts',async()=>{
+ const f=fixture(); for (const jid of [JID,'222@newsletter','333@newsletter']) await f.handle(event({key:{remoteJid:jid,id:'abc'}}),'notify');
+ assert.deepEqual(f.sent.map(x=>x.jid),[JID,'222@newsletter','333@newsletter']);
+ await f.handle(event({key:{remoteJid:'234@s.whatsapp.net',id:'abc'}}),'notify');
+ await f.handle(event({key:{remoteJid:'234@g.us',id:'abc'}}),'notify');
+ await f.handle(event({key:{remoteJid:'status@broadcast',id:'abc'}}),'notify'); assert.equal(f.sent.length,3);
 });
-test('disabled by default and never processes unlisted channels or ordinary chats',async()=>{
- for(const j of [null,'']) {const f=fixture(j);await f.handle(event(),'notify');assert.equal(f.sent.length,0);assert.equal(f.logs.length,0);}
- const f=fixture();await f.handle(event({key:{remoteJid:'222@newsletter',id:'abc'}}),'notify');await f.handle(event({key:{remoteJid:'234@s.whatsapp.net',id:'abc'}}),'notify');assert.equal(f.sent.length,0);
+test('explicitly disabling the experiment causes no sends or logs',async()=>{
+ const f=fixture(false); await f.handle(event(),'notify'); assert.equal(f.sent.length,0); assert.equal(f.logs.length,0);
 });
-test('only explicit allowlisted fresh notify .ping gets a plain pong, regardless of unreliable fromMe',async()=>{
+test('fresh channel notify .ping gets a plain pong, regardless of unreliable fromMe',async()=>{
  for(const fromMe of [true,false]) {const f=fixture();const m=event({key:{remoteJid:JID,id:'abc',fromMe}});await f.handle(m,'notify');assert.deepEqual(f.sent,[{jid:JID,payload:{text:'🏓 Pong! June Ultra is online.'}}]);}
 });
 test('other commands, self response, captions and old or future or missing timestamps cannot trigger',async()=>{
